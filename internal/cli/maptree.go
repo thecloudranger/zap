@@ -21,9 +21,10 @@ const (
 	tkUsed          // worktree in use
 	tkTemp          // temp sessions
 	tkLog           // transcripts
+	tkApp           // agent apps' own files
 )
 
-var treeFill = map[int]rune{tkGround: ' ', tkGroup: ' ', tkStale: fillStale, tkUsed: fillUsed, tkTemp: fillTemp, tkLog: fillLog}
+var treeFill = map[int]rune{tkGround: ' ', tkGroup: ' ', tkStale: fillStale, tkUsed: fillUsed, tkTemp: fillTemp, tkLog: fillLog, tkApp: fillApp}
 
 type tcell struct {
 	r    rune
@@ -37,7 +38,7 @@ type tcell struct {
 func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 	var top []*treemap.Node
 	short := map[*treemap.Node][]string{} // shorter titles, tried in order when a frame is narrow
-	var stale, used, temp, logs int64
+	var stale, used, temp, logs, apps, safe int64
 	for _, a := range r.Worktrees {
 		g := &treemap.Node{Label: agentNames[a.Agent] + " worktrees", Weight: a.Bytes, Kind: tkGroup}
 		short[g] = []string{agentNames[a.Agent], "worktrees"}
@@ -53,6 +54,20 @@ func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 		top = append(top, g)
 	}
 	for _, lg := range r.Leftovers {
+		if lg.Kind == leftovers.AppFiles {
+			apps += lg.Bytes
+			safe += lg.Safe
+			g := &treemap.Node{Label: lg.Name, Weight: lg.Bytes, Kind: tkGroup}
+			short[g] = []string{"app files", "app"}
+			for _, it := range lg.Items {
+				g.Children = append(g.Children, &treemap.Node{Label: it.Label, Weight: it.Bytes, Kind: tkApp})
+			}
+			if len(g.Children) == 0 {
+				g.Kind = tkApp
+			}
+			top = append(top, g)
+			continue
+		}
 		k, title := tkLog, agentNames[lg.Agent]+" transcripts"
 		if lg.Kind == leftovers.Temp {
 			k, title = tkTemp, agentNames[lg.Agent]+" temp sessions"
@@ -75,7 +90,7 @@ func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 		}
 		top = append(top, g)
 	}
-	all := stale + used + temp + logs
+	all := stale + used + temp + logs + apps
 	if all == 0 {
 		_, _ = fmt.Fprintln(w, "No agent worktrees, temp sessions or transcripts found.")
 		return
@@ -114,7 +129,7 @@ func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 		kind int
 		n    int64
 		s    string
-	}{{tkStale, stale, "merged or empty worktrees"}, {tkUsed, used, "worktrees in use"}, {tkTemp, temp, "temp sessions"}, {tkLog, logs, "transcripts"}} {
+	}{{tkStale, stale, "merged or empty worktrees"}, {tkUsed, used, "worktrees in use"}, {tkTemp, temp, "temp sessions"}, {tkLog, logs, "transcripts"}, {tkApp, apps, "app files"}} {
 		if k.n > 0 {
 			legend = append(legend, paintRow([]tcell{{r: treeFill[k.kind], kind: k.kind}, {r: treeFill[k.kind], kind: k.kind}}, styles)+" "+k.s+" "+sizer.Human(k.n))
 		}
@@ -127,6 +142,7 @@ func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 	if temp+logs > 0 {
 		_, _ = fmt.Fprintln(w, "zap leaves temp sessions and transcripts on disk.")
 	}
+	appsNote(w, apps, safe)
 }
 
 // blockKind is the fill for a frame too small to show what is inside: its largest child's.
@@ -257,6 +273,7 @@ func treeStyles(p palette) map[int]tstyle {
 		tkUsed:  mk("#89B4FA", "#89B4FA", "#15151E"),
 		tkTemp:  mk("#F38BA8", "#F38BA8", "#15151E"),
 		tkLog:   mk("#585B70", "#585B70", "#F4F1E8"),
+		tkApp:   mk("#CBA6F7", "#CBA6F7", "#15151E"),
 	}
 }
 

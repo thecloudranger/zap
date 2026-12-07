@@ -101,3 +101,21 @@ func TestFitPath(t *testing.T) {
 		assert.LessOrEqual(t, len([]rune(got)), 34, in)
 	}
 }
+
+func TestRenderMapAppFiles(t *testing.T) {
+	r := MapResult{Leftovers: []leftovers.Group{{Agent: "claude", Kind: leftovers.AppFiles, Name: "Claude Code builds",
+		Path: "/home/me/.local/share/claude/versions", Bytes: 820e6, Safe: 410e6,
+		Items: []leftovers.Item{{Label: "2.1.337", Bytes: 410e6, Note: "newest: keep"}, {Label: "2.1.336", Bytes: 410e6, Note: "not in use; safe to delete", Safe: true}}}}}
+	var b bytes.Buffer
+	renderMap(&b, r, palette{}, "/home/me", 3)
+	out := b.String()
+	assert.Contains(t, out, "▚ app files 820 MB")
+	assert.Contains(t, out, "410 MB safe to delete, in ~/.local/share/claude/versions")
+	assert.Contains(t, out, "not in use; safe to delete")
+	assert.Contains(t, out, "zap doesn't delete app files; 410 MB of them is safe to delete by hand")
+
+	b.Reset()
+	renderTree(&b, r, palette{}, 100, 10)
+	assert.Contains(t, b.String(), "Claude Code builds")
+	assert.Contains(t, b.String(), "▚▚ app files 820 MB")
+}

@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"github.com/thecloudranger/zap/internal/gitx"
 	"github.com/thecloudranger/zap/internal/model"
 	"github.com/thecloudranger/zap/internal/oplog"
+	"github.com/thecloudranger/zap/internal/procs"
 	"github.com/thecloudranger/zap/internal/testkit"
 )
 
@@ -285,4 +287,27 @@ func TestIdleIsOptionalAndKeepsItsBranch(t *testing.T) {
 	require.Equal(t, Zapped, res[0].Outcome, res[0].Detail)
 	assert.NoDirExists(t, wip)
 	assert.Contains(t, testkit.Git(t, repo, "branch"), "wip")
+}
+
+func TestProcessesListedOnlyForCandidates(t *testing.T) {
+	calls := 0
+	list := func(context.Context) ([]procs.Proc, error) { calls++; return nil, nil }
+
+	quiet := testkit.NewRepo(t) // no linked worktrees
+	_, err := Build(t.Context(), gitx.Exec{}, quiet, Options{Now: time.Now(), Procs: list})
+	require.NoError(t, err)
+	assert.Zero(t, calls, "no candidates, no process listing")
+
+	f := newFixture(t)
+	_, err = Build(t.Context(), gitx.Exec{}, f.repo, Options{Now: time.Now(), Procs: list})
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls, "one listing for the whole repository")
+}
+
+func TestSharedProcsListsOnce(t *testing.T) {
+	shared := SharedProcs()
+	a, errA := shared(t.Context())
+	b, errB := shared(t.Context())
+	assert.Equal(t, errA, errB)
+	assert.Equal(t, len(a), len(b))
 }

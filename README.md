@@ -64,22 +64,27 @@ Add `--json` to `scan`, `explain`, `clean`, `check` or `map` for scripts and age
 $ zap scan --all
 ~/dev/api  ·  1 linked worktree  ·  target main
 
-  WORKTREE                     BRANCH   AGENT  STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
-  ~/.codex/worktrees/a1f3/api  a85e7da  codex  empty   412 MB  398 MB  1d      6h   6h      detached
+  WORKTREE                      BRANCH             AGENT   STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
+  ~/.cursor/worktrees/api/k2p9  cursor-rate-limit  cursor  merged  185 MB  185 MB  4d      4d   4d      -
 
-1 empty  ·  412 MB, 412 MB merged or empty
+1 merged  ·  185 MB, 185 MB merged or empty
 
-~/dev/my-app  ·  2 linked worktrees  ·  target main
+~/dev/my-app  ·  4 linked worktrees  ·  target main
 
-  WORKTREE                BRANCH         AGENT   STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
-  .claude/worktrees/auth  worktree-auth  claude  merged  1.1 GB  1.0 GB  2d      3d   2d      -
-  .worktrees/login        fix/login      -       active  640 MB  590 MB  3h      5d   2h      dirty(1)
+  WORKTREE                        BRANCH              AGENT   STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
+  ~/.codex/worktrees/a1f3/my-app  73c1f70             codex   empty   269 MB  269 MB  8d      2d   2d      detached
+  .claude/worktrees/auth          worktree-auth       claude  merged  521 MB  521 MB  9d      8d   8d      -
+  .claude/worktrees/fix-login     worktree-fix-login  claude  merged  384 MB  384 MB  3d      3d   3d      -
+  .worktrees/search               search              -       active  219 MB  219 MB  1h      now  now     dirty(1)
 
-1 merged · 1 active  ·  1.7 GB, 1.1 GB merged or empty
+2 merged · 1 empty · 1 active  ·  1.4 GB, 1.2 GB merged or empty
 
-Scanned 2 repositories in 1.2s; 2 with linked worktrees. Roots: zap roots
-Linked worktrees use about 2.2 GB; 1.5 GB of that is in merged or empty ones.
-The disk has 14 GB free of 494 GB.
+Scanned 2 repositories in 200ms; 2 with linked worktrees. Roots: zap roots
+Linked worktrees use about 1.6 GB; 1.4 GB of that is in merged or empty ones.
+Agent temp files and transcripts use 262 MB more; see zap map.
+The disk has 17 GB free of 494 GB.
+
+4 can go if they pass the safety checks: run `zap` to choose, or `zap clean --all --dry-run` to preview.
 ```
 
 </details>
@@ -180,7 +185,10 @@ Run zap to see which ones it can delete.
 ```
 
 `zap map` draws everything agents keep on disk to scale: worktrees per agent, Claude Code's temp
-sessions in `/tmp/claude-<uid>`, and the transcripts Claude Code and Codex need to resume a session.
+sessions in `/tmp/claude-<uid>`, the transcripts Claude Code and Codex need to resume a session,
+and the agent apps' own files: the Claude desktop app's VM for Cowork and old Claude Code builds.
+zap doesn't delete any of those. For each app file it says what removing it means, and marks the
+ones that are safe to delete by hand, such as a stalled VM download or a build no session runs.
 
 <details>
 <summary>Example: <code>zap map</code></summary>

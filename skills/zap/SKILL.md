@@ -17,7 +17,7 @@ zap explain --json <path>       # every check and safety gate behind one worktre
 zap clean --dry-run --json      # what clean would remove, and what it keeps and why
 zap clean --all --dry-run --json
 zap check --json                # merged or empty worktrees and free disk space (exit 3 past a limit)
-zap map --json                  # agent disk use: worktrees per agent, temp sessions, transcripts
+zap map --json                  # agent disk use: worktrees per agent, temp sessions, transcripts, app files (safe ones marked)
 ```
 
 Add `--fetch` to see pull requests merged on the remote; add `--gh` to ask GitHub too.

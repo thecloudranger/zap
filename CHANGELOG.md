@@ -6,6 +6,26 @@ All notable changes to zap are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.5]
+
+### Added
+
+- `zap map` shows the agent apps' own files: the Claude desktop app's VM for Cowork (often over
+  10 GB) and old Claude Code builds (about 400 MB each). It says what removing each one means and
+  marks the ones safe to delete by hand, such as a stalled VM download or a build that no open
+  session runs. zap deletes none of them. `--tree` draws them too, and `map --json` lists them
+  with `safe` and `safeBytes`.
+- `zap scan` ends with what would happen to the merged and empty worktrees: how many can go,
+  and why the others would stay, such as "2 are locked by an agent" or "~/dev/app has no .zap
+  file (run `zap init` in it to allow cleaning)". Before, a scan listed them and stopped.
+
+### Fixed
+
+- `zap` (the picker) and `zap clean --all` took about 30 s to start on a Mac with 260
+  repositories; they now take about 4 s. zap listed running processes once per repository,
+  and on macOS each listing costs about half a second. It now lists them once, and only when a
+  repository has worktrees to check.
+
 ## [0.2.4]
 
 ### Added

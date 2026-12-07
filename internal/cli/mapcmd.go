@@ -51,6 +51,7 @@ const (
 	fillUsed  = '█' // worktrees in use
 	fillTemp  = '▓' // agent temp sessions
 	fillLog   = '░' // transcripts, needed to resume sessions
+	fillApp   = '▚' // agent apps' own files: a VM image, old builds
 )
 
 var agentNames = map[string]string{
@@ -62,15 +63,18 @@ func newMapCmd(d Deps) *cobra.Command {
 	var top, height int
 	cmd := &cobra.Command{
 		Use:   "map",
-		Short: "Draw what coding agents keep on this disk: worktrees, temp sessions, transcripts",
+		Short: "Draw what coding agents keep on this disk: worktrees, temp sessions, transcripts, app files",
 		Long: "Scan every repository under the scan roots and the folders where agents keep their\n" +
-			"temp sessions and transcripts, then draw it to scale. Nothing is deleted.\n\n" +
+			"temp sessions, transcripts and app files (the Claude desktop VM, old Claude Code builds),\n" +
+			"then draw it to scale. Nothing is deleted; app files that are safe to delete by hand\n" +
+			"are marked.\n\n" +
 			"It lists agents and projects with bars; --tree (experimental) draws nested blocks sized\n" +
 			"by disk use, like a disk treemap.\n\n" +
 			"  ▒ merged or empty worktrees, which zap reviews for removal\n" +
 			"  █ worktrees in use\n" +
 			"  ▓ agent temp sessions\n" +
-			"  ░ transcripts, which agents need to resume a session",
+			"  ░ transcripts, which agents need to resume a session\n" +
+			"  ▚ agent apps' own files",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -133,7 +137,7 @@ func buildMap(cmd *cobra.Command, d Deps, quiet bool) (MapResult, error) {
 		res.Worktrees = append(res.Worktrees, *m)
 	}
 	sort.Slice(res.Worktrees, func(i, j int) bool { return res.Worktrees[i].Bytes > res.Worktrees[j].Bytes })
-	gs, err := leftovers.Find(cmd.Context(), leftovers.Options{Home: d.Home, TmpRoot: d.TmpRoot})
+	gs, err := leftovers.Find(cmd.Context(), leftovers.Options{Home: d.Home, TmpRoot: d.TmpRoot, Apps: true})
 	if err != nil {
 		return MapResult{}, err
 	}
@@ -163,6 +167,7 @@ func mapStyle(d Deps, w io.Writer) palette {
 			fillUsed:  lipgloss.NewStyle().Foreground(c("#89B4FA")),
 			fillTemp:  lipgloss.NewStyle().Foreground(c("#F38BA8")),
 			fillLog:   lipgloss.NewStyle().Foreground(c("#A6ADC8")),
+			fillApp:   lipgloss.NewStyle().Foreground(c("#CBA6F7")),
 		},
 		dim:  lipgloss.NewStyle().Foreground(c("#7F849C")),
 		bold: lipgloss.NewStyle().Bold(true),
@@ -205,7 +210,7 @@ type row struct {
 
 func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 	var rows []row
-	var stale, used, temp, logs int64
+	var stale, used, temp, logs, apps, safe int64
 	if len(r.Worktrees) > 0 {
 		var all, st int64
 		for _, a := range r.Worktrees {
@@ -227,6 +232,19 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 		}
 	}
 	for _, g := range r.Leftovers {
+		if g.Kind == leftovers.AppFiles {
+			apps += g.Bytes
+			safe += g.Safe
+			note := shorten(tildify(g.Path, home), 40)
+			if g.Safe > 0 {
+				note = sizer.Human(g.Safe) + " safe to delete, in " + note
+			}
+			rows = append(rows, row{label: g.Name, bytes: g.Bytes, fill: fillApp, note: note, heading: true})
+			for _, it := range g.Items {
+				rows = append(rows, row{indent: 1, label: it.Label, bytes: it.Bytes, fill: fillApp, note: it.Note})
+			}
+			continue
+		}
 		fill, title := fillLog, agentNames[g.Agent]+" transcripts"
 		if g.Kind == leftovers.Temp {
 			fill, title = fillTemp, agentNames[g.Agent]+" temp sessions"
@@ -257,7 +275,7 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 		}
 	}
 
-	all := stale + used + temp + logs
+	all := stale + used + temp + logs + apps
 	if all == 0 {
 		_, _ = fmt.Fprintln(w, "No agent worktrees, temp sessions or transcripts found.")
 		return
@@ -272,13 +290,13 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 	_, _ = fmt.Fprintln(w, p.strong(head))
 	_, _ = fmt.Fprintln(w)
 	width := min(cols-4, 72)
-	_, _ = fmt.Fprintln(w, "  "+stacked(p, width, []int64{stale, used, temp, logs}, []rune{fillStale, fillUsed, fillTemp, fillLog}))
+	_, _ = fmt.Fprintln(w, "  "+stacked(p, width, []int64{stale, used, temp, logs, apps}, []rune{fillStale, fillUsed, fillTemp, fillLog, fillApp}))
 	var legend []string
 	for _, k := range []struct {
 		r rune
 		n int64
 		s string
-	}{{fillStale, stale, "merged or empty worktrees"}, {fillUsed, used, "worktrees in use"}, {fillTemp, temp, "temp sessions"}, {fillLog, logs, "transcripts"}} {
+	}{{fillStale, stale, "merged or empty worktrees"}, {fillUsed, used, "worktrees in use"}, {fillTemp, temp, "temp sessions"}, {fillLog, logs, "transcripts"}, {fillApp, apps, "app files"}} {
 		if k.n > 0 {
 			legend = append(legend, p.fill(k.r, 1)+" "+k.s+" "+sizer.Human(k.n))
 		}
@@ -313,6 +331,17 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 	}
 	if temp+logs > 0 {
 		_, _ = fmt.Fprintln(w, "zap leaves temp sessions and transcripts on disk.")
+	}
+	appsNote(w, apps, safe)
+}
+
+// appsNote ends the map with what to do about agent apps' own files.
+func appsNote(w io.Writer, apps, safe int64) {
+	switch {
+	case safe > 0:
+		_, _ = fmt.Fprintf(w, "zap doesn't delete app files; %s of them is safe to delete by hand (see the notes above).\n", sizer.Human(safe))
+	case apps > 0:
+		_, _ = fmt.Fprintln(w, "zap doesn't delete app files; the notes above say what removing each one means.")
 	}
 }
 

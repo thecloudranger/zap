@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/thecloudranger/zap/internal/model"
+	"github.com/thecloudranger/zap/internal/policy"
 	"github.com/thecloudranger/zap/internal/sizer"
 )
 
@@ -69,7 +70,77 @@ func renderScan(w io.Writer, res ScanResult, home string, now time.Time) error {
 			_, _ = fmt.Fprintf(w, "The disk has %s free of %s.\n", sizer.Human(int64(res.Free)), sizer.Human(int64(res.Total)))
 		}
 	}
+	renderNextStep(w, res, home)
 	return nil
+}
+
+// renderNextStep ends a scan with what would happen to the worktrees zap could remove:
+// how many may go now, and why the others would stay (no .zap file, a lock).
+func renderNextStep(w io.Writer, res ScanResult, home string) {
+	var ready, locked int
+	var notIn []string
+	for _, rep := range res.Repos {
+		in := res.OptedIn[rep.Root]
+		pol := policy.Defaults()
+		if in {
+			if p, _, err := policy.LoadRepo(rep.Root); err == nil {
+				pol = p
+			}
+		}
+		n := 0
+		for _, a := range linkedOf(rep) {
+			if !pol.Allows(a.Verdict.Status) {
+				continue
+			}
+			n++
+			switch {
+			case a.Locked:
+				locked++
+			case in:
+				ready++
+			}
+		}
+		if n > 0 && !in {
+			notIn = append(notIn, tildify(rep.Root, home))
+		}
+	}
+	if ready == 0 && locked == 0 && len(notIn) == 0 {
+		return
+	}
+	all := ""
+	if res.All {
+		all = " --all"
+	}
+	if res.All {
+		_, _ = fmt.Fprintln(w)
+	}
+	if ready > 0 {
+		_, _ = fmt.Fprintf(w, "%d can go if they pass the safety checks: run `zap` to choose, or `zap clean%s --dry-run` to preview.\n", ready, all)
+	}
+	var why []string
+	if locked > 0 {
+		why = append(why, fmt.Sprintf("%d %s locked by an agent (zap leaves a lock alone while its process runs)", locked, isAre(locked)))
+	}
+	switch {
+	case len(notIn) == 1:
+		why = append(why, fmt.Sprintf("%s has no .zap file (run `zap init` in it to allow cleaning)", notIn[0]))
+	case len(notIn) > 1:
+		why = append(why, fmt.Sprintf("%d repositories have no .zap file (run `zap init` in each to allow cleaning)", len(notIn)))
+	}
+	if len(why) > 0 {
+		lead := "Nothing can be deleted yet: "
+		if ready > 0 {
+			lead = "The rest stay for now: "
+		}
+		_, _ = fmt.Fprintln(w, lead+strings.Join(why, "; ")+".")
+	}
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // usage sums measured linked-worktree sizes: all of them, and the merged or empty ones.

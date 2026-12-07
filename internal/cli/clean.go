@@ -189,6 +189,7 @@ func buildPlans(cmd *cobra.Command, d Deps, args []string, fl cleanFlags, cwd st
 		return []plan.Plan{p}, p.Warnings, nil
 	}
 
+	opt.Procs = plan.SharedProcs() // one process listing for every repository
 	prog := newProgress(cmd, d, fl.asJSON)
 	_, found, err := discoverRepos(cmd, d, prog)
 	if err != nil {

@@ -6,6 +6,7 @@ package plan
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/thecloudranger/zap/internal/gitx"
@@ -94,7 +95,6 @@ func Build(ctx context.Context, git gitx.Runner, dir string, opt Options) (Plan,
 	if target == "" {
 		target = pol.Target
 	}
-	running := snapshot(ctx, opt.Procs) // before zap starts git processes of its own
 	rep, err := inspect.Repo(ctx, git, repo.Root, inspect.Options{Target: target, Fetch: opt.Fetch, Sizer: opt.Sizer, GH: opt.GH})
 	if err != nil {
 		return Plan{}, err
@@ -104,6 +104,10 @@ func Build(ctx context.Context, git gitx.Runner, dir string, opt Options) (Plan,
 		gates = safety.Default()
 	}
 	p := Plan{Repo: rep.Root, CommonDir: rep.CommonDir, Target: rep.Target, OptedIn: found, Policy: pol, Warnings: rep.Warnings, UnlockStale: opt.UnlockStale}
+	// Processes are listed only when a worktree is a candidate: most repositories have
+	// none, and listing them (lsof on macOS) costs about half a second. zap's own git
+	// processes are excluded by List, so listing after the inspection is safe.
+	var running *safety.Procs
 	for _, a := range rep.Worktrees {
 		if a.Main {
 			continue
@@ -112,6 +116,9 @@ func Build(ctx context.Context, git gitx.Runner, dir string, opt Options) (Plan,
 		if !pol.Allows(a.Verdict.Status) {
 			p.ActiveCount++
 			continue
+		}
+		if running == nil {
+			running = snapshot(ctx, opt.Procs)
 		}
 		p.Items = append(p.Items, planItem(ctx, git, rep, a, pol, gates, found, opt, running))
 	}
@@ -130,6 +137,20 @@ func markIdle(a *model.Assessment, pol policy.Repo, now time.Time) {
 		a.Verdict.Status = model.StatusIdle
 		a.Verdict.Reason = fmt.Sprintf("unmerged, untouched for %s (idle_after %s)",
 			policy.FormatDuration(age.Truncate(time.Hour)), policy.FormatDuration(after))
+	}
+}
+
+// SharedProcs returns a process lister that runs once and hands every caller the same
+// list, for planning many repositories in one run. Apply still lists processes afresh.
+func SharedProcs() func(context.Context) ([]procs.Proc, error) {
+	var (
+		once sync.Once
+		ps   []procs.Proc
+		err  error
+	)
+	return func(ctx context.Context) ([]procs.Proc, error) {
+		once.Do(func() { ps, err = procs.List(ctx) })
+		return ps, err
 	}
 }
 

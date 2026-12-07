@@ -15,6 +15,7 @@ import (
 	"github.com/thecloudranger/zap/internal/inspect"
 	"github.com/thecloudranger/zap/internal/leftovers"
 	"github.com/thecloudranger/zap/internal/model"
+	"github.com/thecloudranger/zap/internal/policy"
 	"github.com/thecloudranger/zap/internal/sizer"
 )
 
@@ -30,6 +31,8 @@ type ScanResult struct {
 	Leftovers int64         `json:"leftoverBytes,omitempty"`
 	Warnings  []string      `json:"-"`
 	Elapsed   time.Duration `json:"-"`
+	// OptedIn holds the roots of shown repositories that have a .zap file (text output only).
+	OptedIn map[string]bool `json:"-"`
 }
 
 type scanFlags struct {
@@ -61,6 +64,7 @@ func newScanCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			res.OptedIn = optedIn(res.Repos)
 			return renderScan(out, res, d.Home, d.Now())
 		},
 	}
@@ -72,6 +76,20 @@ func newScanCmd(d Deps) *cobra.Command {
 	f.BoolVar(&fl.noSize, "no-size", false, "skip measuring disk use (faster)")
 	f.BoolVar(&fl.gh, "gh", false, "also ask GitHub (gh CLI) for merged pull requests")
 	return cmd
+}
+
+// optedIn reports which repositories with linked worktrees have a .zap file.
+func optedIn(reps []model.RepoReport) map[string]bool {
+	m := map[string]bool{}
+	for _, rep := range reps {
+		if len(linkedOf(rep)) == 0 {
+			continue
+		}
+		if _, found, err := policy.LoadRepo(rep.Root); err == nil && found {
+			m[rep.Root] = true
+		}
+	}
+	return m
 }
 
 func (r ScanResult) allWarnings() []string {

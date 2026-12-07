@@ -21,6 +21,7 @@ type Kind string
 const (
 	Temp        Kind = "temp"        // scratch files of agent sessions
 	Transcripts Kind = "transcripts" // conversation logs an agent needs to resume a session
+	AppFiles    Kind = "app"         // an agent app's own large files: a VM image, old builds
 )
 
 // Item is one project's share of a group, or the group's only entry.
@@ -30,6 +31,8 @@ type Item struct {
 	Bytes    int64     `json:"bytes"`
 	Sessions int       `json:"sessions"`
 	LastUsed time.Time `json:"lastUsed"`
+	Note     string    `json:"note,omitempty"` // app files: what removing it means
+	Safe     bool      `json:"safe,omitempty"` // app files: can be deleted by hand without losing anything
 }
 
 // Group is one agent's data of one kind.
@@ -41,7 +44,9 @@ type Group struct {
 	Sessions int       `json:"sessions"`
 	LastUsed time.Time `json:"lastUsed"`
 	Note     string    `json:"note"`
-	Items    []Item    `json:"items,omitempty"` // per project, largest first
+	Items    []Item    `json:"items,omitempty"`     // per project, largest first
+	Name     string    `json:"name,omitempty"`      // app files: what the group is, such as "Claude desktop VM"
+	Safe     int64     `json:"safeBytes,omitempty"` // app files: bytes of the items marked safe
 }
 
 // Options says where to look. Empty fields take the real locations.
@@ -52,6 +57,12 @@ type Options struct {
 	// NoLabels skips turning project folder names back into paths, which probes the disk;
 	// callers that only need totals (scan, check) set it.
 	NoLabels bool
+	// Apps adds agent apps' own large files (Claude desktop's VM, old Claude Code builds).
+	Apps bool
+	// GOOS picks the app file locations; default runtime.GOOS.
+	GOOS string
+	// InUse reports which of the files a running process executes; default inUse.
+	InUse func(ctx context.Context, files []string) (map[string]bool, bool)
 }
 
 // Find returns the groups that exist, largest first. A location that is missing or
@@ -117,6 +128,13 @@ func Find(ctx context.Context, opt Options) ([]Group, error) {
 		}
 		sort.Slice(g.Items, func(i, j int) bool { return g.Items[i].Bytes > g.Items[j].Bytes })
 		out = append(out, g)
+	}
+	if opt.Apps {
+		apps, err := appFiles(ctx, opt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, apps...)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Bytes > out[j].Bytes })
 	return out, nil
