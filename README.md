@@ -62,29 +62,25 @@ Add `--json` to `scan`, `explain`, `clean`, `check` or `map` for scripts and age
 
 ```text
 $ zap scan --all
-~/dev/api  ·  1 linked worktree  ·  target main
+~/dev/api  1 linked worktree · target main
+  WORKTREE                      BRANCH             AGENT   STATUS    SIZE    DEPS  COMMIT  ACTIVE
+  ~/.cursor/worktrees/api/k2p9  cursor-rate-limit  cursor  merged  176 MB  176 MB  4d      4d
+  1 merged  ·  176 MB, 176 MB merged or empty
 
-  WORKTREE                      BRANCH             AGENT   STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
-  ~/.cursor/worktrees/api/k2p9  cursor-rate-limit  cursor  merged  185 MB  185 MB  4d      4d   4d      -
+~/dev/my-app  4 linked worktrees · target main
+  WORKTREE                        BRANCH    AGENT   STATUS    SIZE    DEPS  COMMIT  ACTIVE  NOTES
+  ~/.codex/worktrees/a1f3/my-app  1df8efb   codex   empty   256 MB  256 MB  8d      2d      detached
+  .claude/worktrees/auth          = folder  claude  merged  512 MB  512 MB  9d      8d      -
+  .claude/worktrees/fix-login     = folder  claude  merged  384 MB  384 MB  3d      3d      -
+  .worktrees/search               = folder  -       active  208 MB  208 MB  1h      1m      dirty(1)
+  2 merged · 1 empty · 1 active  ·  1.4 GB, 1.2 GB merged or empty
 
-1 merged  ·  185 MB, 185 MB merged or empty
+Scanned    2 repositories in 200ms, 2 with linked worktrees (zap roots)
+Worktrees  1.5 GB, 1.3 GB of it merged or empty
+Agents     251 MB more in temp files and transcripts (zap map)
+Disk       16 GB free of 494 GB
 
-~/dev/my-app  ·  4 linked worktrees  ·  target main
-
-  WORKTREE                        BRANCH              AGENT   STATUS  SIZE    DEPS    COMMIT  AGE  ACTIVE  NOTES
-  ~/.codex/worktrees/a1f3/my-app  73c1f70             codex   empty   269 MB  269 MB  8d      2d   2d      detached
-  .claude/worktrees/auth          worktree-auth       claude  merged  521 MB  521 MB  9d      8d   8d      -
-  .claude/worktrees/fix-login     worktree-fix-login  claude  merged  384 MB  384 MB  3d      3d   3d      -
-  .worktrees/search               search              -       active  219 MB  219 MB  1h      now  now     dirty(1)
-
-2 merged · 1 empty · 1 active  ·  1.4 GB, 1.2 GB merged or empty
-
-Scanned 2 repositories in 200ms; 2 with linked worktrees. Roots: zap roots
-Linked worktrees use about 1.6 GB; 1.4 GB of that is in merged or empty ones.
-Agent temp files and transcripts use 262 MB more; see zap map.
-The disk has 17 GB free of 494 GB.
-
-4 can go if they pass the safety checks: run `zap` to choose, or `zap clean --all --dry-run` to preview.
+4 can go if they pass the safety checks: run zap to choose, or zap clean --all --dry-run to preview.
 ```
 
 </details>

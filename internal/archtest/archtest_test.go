@@ -32,6 +32,7 @@ var allowed = map[string][]string{
 	"internal/safety":    {"internal/model", "internal/policy", "internal/procs"},
 	"internal/procs":     {},
 	"internal/leftovers": {},
+	"internal/origin":    {"internal/model"},
 	"internal/notify":    {},
 	"internal/schedule":  {},
 	"internal/treemap":   {},

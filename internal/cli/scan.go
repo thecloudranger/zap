@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,6 +14,7 @@ import (
 	"github.com/thecloudranger/zap/internal/inspect"
 	"github.com/thecloudranger/zap/internal/leftovers"
 	"github.com/thecloudranger/zap/internal/model"
+	"github.com/thecloudranger/zap/internal/origin"
 	"github.com/thecloudranger/zap/internal/policy"
 	"github.com/thecloudranger/zap/internal/sizer"
 )
@@ -65,7 +65,7 @@ func newScanCmd(d Deps) *cobra.Command {
 				return err
 			}
 			res.OptedIn = optedIn(res.Repos)
-			return renderScan(out, res, d.Home, d.Now())
+			return renderScan(out, res, d.Home, d.Now(), mapStyle(d, out), termCols(out))
 		},
 	}
 	f := cmd.Flags()
@@ -103,6 +103,27 @@ func (r ScanResult) allWarnings() []string {
 }
 
 func scan(cmd *cobra.Command, d Deps, args []string, fl scanFlags) (ScanResult, error) {
+	res, err := scanRepos(cmd, d, args, fl)
+	if err == nil {
+		addOrigins(res.Repos, d.Home)
+	}
+	return res, err
+}
+
+// addOrigins names the agent session behind each Claude Code worktree, when Claude's own
+// files say. Reading them is cheap next to the scan, and only worktrees are looked up.
+func addOrigins(reps []model.RepoReport, home string) {
+	for r := range reps {
+		for i := range reps[r].Worktrees {
+			a := &reps[r].Worktrees[i]
+			if !a.Main && a.Agent == "claude" {
+				a.Origin = origin.Claude(home, reps[r].Root, a.Path)
+			}
+		}
+	}
+}
+
+func scanRepos(cmd *cobra.Command, d Deps, args []string, fl scanFlags) (ScanResult, error) {
 	opt := inspect.Options{Target: fl.target, Fetch: fl.fetch}
 	if !fl.noSize {
 		opt.Sizer = sizer.NewCounter()
@@ -194,7 +215,7 @@ func discoverRepos(cmd *cobra.Command, d Deps, progress *progress) ([]string, di
 	for i, r := range roots {
 		abs[i] = expandHome(r, d.Home)
 	}
-	found, err := discover.Find(cmd.Context(), abs, discover.Options{Progress: progress.folders})
+	found, err := discover.Find(cmd.Context(), abs, discover.Options{Progress: progress.seen})
 	return roots, found, err
 }
 
@@ -207,49 +228,6 @@ func targetDir(d Deps, args []string) (string, error) {
 		return "", fmt.Errorf("cli: working directory: %w", err)
 	}
 	return wd, nil
-}
-
-// progress prints a single updating status line on stderr while scanning on a terminal.
-type progress struct {
-	mu      sync.Mutex
-	cmd     *cobra.Command
-	on      bool
-	repos   int
-	printed bool
-}
-
-func newProgress(cmd *cobra.Command, d Deps, quiet bool) *progress {
-	return &progress{cmd: cmd, on: !quiet && d.IsTTY()}
-}
-
-func (p *progress) folders(n int) {
-	p.print(fmt.Sprintf("searching… %d folders", n))
-}
-
-func (p *progress) repo(total int) {
-	p.mu.Lock()
-	p.repos++
-	n := p.repos
-	p.mu.Unlock()
-	p.print(fmt.Sprintf("inspecting… %d/%d repositories", n, total))
-}
-
-func (p *progress) print(s string) {
-	if !p.on {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	_, _ = fmt.Fprintf(p.cmd.ErrOrStderr(), "\r\033[K%s", s)
-	p.printed = true
-}
-
-func (p *progress) done() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.printed {
-		_, _ = fmt.Fprint(p.cmd.ErrOrStderr(), "\r\033[K")
-	}
 }
 
 // ghRunner returns the gh CLI runner when asked for, else nil (check skipped).

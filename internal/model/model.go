@@ -104,10 +104,20 @@ type Usage struct {
 	Shared int64 `json:"shared"`
 }
 
+// Origin says which agent session made a worktree, when the agent's own files tell.
+type Origin struct {
+	Agent     string `json:"agent"`               // claude
+	Task      string `json:"task,omitempty"`      // what the agent was asked to do
+	Session   string `json:"session,omitempty"`   // the session's title
+	SessionID string `json:"sessionId,omitempty"` // resume with: claude --resume <id>
+	Finished  *bool  `json:"finished,omitempty"`  // the agent reported it was done
+}
+
 // Assessment is a worktree with its facts and verdict.
 type Assessment struct {
 	Worktree
-	Agent   string   `json:"agent,omitempty"` // tool that created it, guessed from its folder
+	Agent   string   `json:"agent,omitempty"`  // tool that created it, guessed from its folder
+	Origin  *Origin  `json:"origin,omitempty"` // the session that made it, when known
 	Facts   Facts    `json:"facts"`
 	Verdict Verdict  `json:"verdict"`
 	Errors  []string `json:"errors,omitempty"`

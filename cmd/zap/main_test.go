@@ -75,11 +75,11 @@ func TestScanTable(t *testing.T) {
 	r := run(t, repo, "scan")
 	require.Equal(t, 0, r.code, r.stderr)
 	assert.Contains(t, r.stdout, "2 linked worktrees")
-	assert.Regexp(t, `WORKTREE\s+BRANCH\s+AGENT\s+STATUS\s+SIZE\s+DEPS\s+COMMIT\s+AGE\s+ACTIVE\s+NOTES`, r.stdout)
+	assert.Regexp(t, `WORKTREE\s+BRANCH\s+AGENT\s+STATUS\s+SIZE\s+DEPS\s+COMMIT\s+AGE\s+ACTIVE\n`, r.stdout)
 	assert.Regexp(t, `\d+(\.\d)? KB`, r.stdout, "worktrees are measured")
-	assert.Regexp(t, `\.claude/worktrees/feat-a\s+worktree-feat-a\s+claude\s`, r.stdout)
+	assert.Regexp(t, `\.claude/worktrees/feat-a\s+= folder\s+claude\s`, r.stdout)
 	assert.Contains(t, r.stdout, ".claude/worktrees/feat-a")
-	assert.Contains(t, r.stdout, "worktree-feat-a")
+	assert.NotContains(t, r.stdout, "NOTES", "no notes in any row: the column is left out")
 	assert.Contains(t, r.stdout, "fix-b")
 	assert.Empty(t, r.stderr)
 }
@@ -128,7 +128,7 @@ func TestScanNotARepo(t *testing.T) {
 
 	r = run(t, dir, "scan")
 	assert.Equal(t, 0, r.code, "outside a repository, scan searches the scan roots")
-	assert.Contains(t, r.stdout, "Scanned 0 repositories")
+	assert.Contains(t, r.stdout, "Scanned    0 repositories")
 }
 
 func TestUsageErrors(t *testing.T) {
@@ -157,8 +157,8 @@ func TestScanStatuses(t *testing.T) {
 	r := run(t, repo, "scan")
 	require.Equal(t, 0, r.code, r.stderr)
 	assert.Contains(t, r.stdout, "target main")
-	assert.Regexp(t, `\.claude/worktrees/done\s+worktree-done\s+claude\s+merged`, r.stdout)
-	assert.Regexp(t, `\.worktrees/wip\s+wip\s+-\s+active\s+(\S+ \S+\s+){2}(\S+\s+){3}dirty\(1\)`, r.stdout)
+	assert.Regexp(t, `\.claude/worktrees/done\s+= folder\s+claude\s+merged`, r.stdout)
+	assert.Regexp(t, `\.worktrees/wip\s+= folder\s+-\s+active\s+(\S+ \S+\s+){2}(\S+\s+){3}dirty\(1\)`, r.stdout)
 	assert.Regexp(t, `1 merged · 1 active  ·  \S+ \S+, \S+ \S+ merged or empty`, r.stdout)
 
 	r = run(t, repo, "scan", "--no-size")
@@ -167,7 +167,7 @@ func TestScanStatuses(t *testing.T) {
 
 	testkit.AddWorktree(t, repo, ".claude/worktrees/fresh", "worktree-fresh")
 	r = run(t, repo, "scan")
-	assert.Regexp(t, `\.claude/worktrees/fresh\s+worktree-fresh\s+claude\s+empty`, r.stdout)
+	assert.Regexp(t, `\.claude/worktrees/fresh\s+= folder\s+claude\s+empty`, r.stdout)
 	assert.Contains(t, r.stdout, "1 merged · 1 empty · 1 active")
 }
 
@@ -341,11 +341,11 @@ func TestScanAll(t *testing.T) {
 
 	r := runHome(t, home, home, "scan", "--all")
 	require.Equal(t, 0, r.code, r.stderr)
-	assert.Contains(t, r.stdout, "~/dev/app  ·  1 linked worktree")
-	assert.Contains(t, r.stdout, "~/elsewhere/lib  ·  1 linked worktree", "found through the codex agent folder")
+	assert.Contains(t, r.stdout, "~/dev/app  1 linked worktree")
+	assert.Contains(t, r.stdout, "~/elsewhere/lib  1 linked worktree", "found through the codex agent folder")
 	assert.Regexp(t, `~/\.codex/worktrees/1/lib\s+agent-1\s+codex\s`, r.stdout)
 	assert.NotContains(t, r.stdout, "quiet")
-	assert.Contains(t, r.stdout, "Scanned 3 repositories")
+	assert.Contains(t, r.stdout, "Scanned    3 repositories")
 
 	r = runHome(t, home, home, "scan", "--all", "--json")
 	require.Equal(t, 0, r.code)

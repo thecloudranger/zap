@@ -6,6 +6,40 @@ All notable changes to zap are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6]
+
+### Added
+
+- `zap scan` says which Claude Code session made each Claude worktree: the session's title,
+  the agent's task and whether the agent finished, read from Claude Code's own files. A
+  subagent's worktree such as `.claude/worktrees/agent-a0497…` was impossible to place before.
+  `scan --json` adds `origin` (`task`, `session`, `sessionId`, `finished`).
+- When worktrees are locked but Claude Code says their agents finished, `zap scan` says so and
+  gives the `git worktree unlock` command to use once the work is done.
+- `zap scan --all`, `zap clean --all` and the picker show live progress on a terminal: a
+  spinner with a folder count while they find repositories, then a bar that fills as they
+  inspect them.
+
+### Changed
+
+- `zap scan` output is easier to read:
+  - It fits the terminal's width. Columns that matter least (AGE, DEPS, COMMIT, AGENT) drop out
+    before paths get shortened, and a column that is empty in every row is left out.
+  - Worktrees that all live in one folder outside the repository show that folder once.
+  - A branch that only repeats the folder name shows as "= folder".
+  - Statuses are coloured: merged and empty in yellow, idle in orange, gone and missing in red,
+    active dimmed. NOTES show locked and dirty in red.
+  - With `--all`, a repository whose worktrees are all in use takes one line, with the command
+    that lists them.
+  - Totals are aligned rows (Scanned, Worktrees, Agents, Disk), the reasons nothing can be
+    deleted are a bulleted list, and unreadable folders are listed last, one short line each.
+
+### Fixed
+
+- `zap scan` inside a repository without linked worktrees printed an empty "target" and
+  nothing else. It now says the repository has none and that `zap scan --all` scans every
+  repository.
+
 ## [0.2.5]
 
 ### Added

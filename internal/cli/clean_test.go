@@ -180,5 +180,5 @@ func TestScanShowsLastCommit(t *testing.T) {
 	assert.Equal(t, ExitOK, code, out)
 	assert.Regexp(t, `SIZE\s+DEPS\s+COMMIT\s+AGE\s+ACTIVE`, out)
 	// testkit commits are dated 2026-01-01, so the commit is months old while the folder is new.
-	assert.Regexp(t, `worktree-done\s+claude\s+merged\s+\S+ \S+\s+\S+ \S+\s+\d+mo\s+now\s+now`, out)
+	assert.Regexp(t, `= folder\s+claude\s+merged\s+\S+ \S+\s+\S+ \S+\s+\d+mo\s+now\s+now`, out)
 }
