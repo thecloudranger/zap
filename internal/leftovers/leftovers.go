@@ -31,8 +31,9 @@ type Item struct {
 	Bytes    int64     `json:"bytes"`
 	Sessions int       `json:"sessions"`
 	LastUsed time.Time `json:"lastUsed"`
-	Note     string    `json:"note,omitempty"` // app files: what removing it means
-	Safe     bool      `json:"safe,omitempty"` // app files: can be deleted by hand without losing anything
+	Note     string    `json:"note,omitempty"`    // app files: what removing it means; temp: the project
+	Session  string    `json:"session,omitempty"` // temp: the title of the session that owns it
+	Safe     bool      `json:"safe,omitempty"`    // app files: can be deleted by hand without losing anything
 }
 
 // Group is one agent's data of one kind.
@@ -104,6 +105,16 @@ func Find(ctx context.Context, opt Options) ([]Group, error) {
 			}
 			for _, e := range entries {
 				if !e.IsDir() {
+					continue
+				}
+				if sp.kind == Temp && e.Name() == "s" { // newer Claude Code: s/<id>/scratchpad per session
+					items, err := shortSessions(ctx, filepath.Join(root, "s"), opt)
+					if err != nil {
+						return nil, err
+					}
+					for _, it := range items {
+						g.add(it)
+					}
 					continue
 				}
 				p := filepath.Join(root, e.Name())

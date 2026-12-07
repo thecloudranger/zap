@@ -13,6 +13,7 @@ import (
 
 	"github.com/thecloudranger/zap/internal/model"
 	"github.com/thecloudranger/zap/internal/policy"
+	"github.com/thecloudranger/zap/internal/safety"
 	"github.com/thecloudranger/zap/internal/sizer"
 )
 
@@ -136,7 +137,7 @@ func renderNextStep(w io.Writer, res ScanResult, home string, p palette, cols in
 			switch {
 			case a.Locked:
 				locked++
-				if a.Origin != nil && a.Origin.Finished != nil && *a.Origin.Finished {
+				if safety.FinishedAgentLock(a) {
 					finished++
 				}
 			case in:
@@ -164,8 +165,8 @@ func renderNextStep(w io.Writer, res ScanResult, home string, p palette, cols in
 	var why []string
 	switch {
 	case locked > 0 && finished == locked:
-		why = append(why, fmt.Sprintf("%d %s locked, though Claude Code says %s agent%s finished; if the work is done, run %s and scan again",
-			locked, isAre(locked), theirIts(locked), plural(locked), p.strong("git worktree unlock PATH")))
+		why = append(why, fmt.Sprintf("%d %s locked, though Claude Code says %s agent%s finished; press u in %s, or add %s to %s, to release %s",
+			locked, isAre(locked), theirIts(locked), plural(locked), p.strong("zap"), p.strong("--unlock-finished"), p.strong("zap clean"), itThem(locked)))
 	case locked > 0:
 		why = append(why, fmt.Sprintf("%d %s locked by an agent; zap leaves a lock alone while its process runs", locked, isAre(locked)))
 	}
@@ -223,6 +224,13 @@ func compactWarning(s, home string) string {
 		return tildify(path, home) + ": " + rest
 	}
 	return s
+}
+
+func itThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
 }
 
 func theirIts(n int) string {

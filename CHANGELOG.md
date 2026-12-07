@@ -6,6 +6,27 @@ All notable changes to zap are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.7]
+
+### Added
+
+- `--unlock-finished`, and `u` in the picker, release the lock Claude Code keeps on a
+  subagent's worktree after the agent finished (a helper process can hold it for hours). zap
+  releases it only when the lock names that agent and Claude Code's record says it finished,
+  and reads the record again just before removing anything. `zap scan` now points to it.
+- The picker's details (`e`) show the Claude Code session that made a worktree, its task, and
+  the `claude --resume` command for it.
+
+### Fixed
+
+- `zap map` showed newer Claude Code temp files as one project called `s`. Claude Code now
+  keeps each session's scratchpad in `/tmp/claude-<uid>/s/<id>`, and zap lists each folder
+  under the title and project of the session that used it, such as "Record the launch video
+  30 MB in ~/dev/web". A session that wrote files there wins over one that only mentions the
+  folder. `map` now measures agent files while it scans repositories, so the lookup adds
+  little time.
+- Tests no longer read the machine's own `/tmp/claude-<uid>`.
+
 ## [0.2.6]
 
 ### Added

@@ -41,7 +41,7 @@ Rules:
 - Exit code 4 with error code `refused` and a message about the disclaimer means the user has
   not accepted zap's one-time disclaimer. Do not work around it; ask the user to run
   `zap clean` once in their own terminal.
-- Never pass `--unlock-stale` unless the user asks: it releases locks other tools set.
+- Never pass `--unlock-stale` or `--unlock-finished` unless the user asks: they release locks other tools set.
 - Never delete worktrees with `rm -rf` or `git worktree remove --force` instead of zap.
 - Idle worktrees are never removed by `zap clean`; only the user can pick them in `zap`.
 - `zap schedule on` installs a launchd agent or systemd timer on the user's machine: run it only

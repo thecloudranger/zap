@@ -21,6 +21,7 @@ func Env(home string) []string {
 	}
 	return append(keep,
 		"HOME="+home,
+		"ZAP_AGENT_TMP="+filepath.Join(home, "tmp"), // never the machine's own /tmp agent files
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 		"XDG_STATE_HOME="+filepath.Join(home, ".local", "state"),
 		"GIT_CONFIG_GLOBAL=/dev/null",

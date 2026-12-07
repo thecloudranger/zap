@@ -108,6 +108,16 @@ func newMapCmd(d Deps) *cobra.Command {
 }
 
 func buildMap(cmd *cobra.Command, d Deps, quiet bool) (MapResult, error) {
+	// Agent files are measured alongside the repository scan: both walk many files.
+	type found struct {
+		gs  []leftovers.Group
+		err error
+	}
+	left := make(chan found, 1)
+	go func() {
+		gs, err := leftovers.Find(cmd.Context(), leftovers.Options{Home: d.Home, TmpRoot: d.TmpRoot, Apps: true})
+		left <- found{gs, err}
+	}()
 	scanned, err := scanAll(cmd, d, inspect.Options{Sizer: sizer.NewCounter()}, quiet)
 	if err != nil {
 		return MapResult{}, err
@@ -137,7 +147,8 @@ func buildMap(cmd *cobra.Command, d Deps, quiet bool) (MapResult, error) {
 		res.Worktrees = append(res.Worktrees, *m)
 	}
 	sort.Slice(res.Worktrees, func(i, j int) bool { return res.Worktrees[i].Bytes > res.Worktrees[j].Bytes })
-	gs, err := leftovers.Find(cmd.Context(), leftovers.Options{Home: d.Home, TmpRoot: d.TmpRoot, Apps: true})
+	f := <-left
+	gs, err := f.gs, f.err
 	if err != nil {
 		return MapResult{}, err
 	}
@@ -206,6 +217,7 @@ type row struct {
 	partFill rune
 	note     string
 	heading  bool
+	title    bool // label is a session title, not a path: shorten its end
 }
 
 func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
@@ -263,8 +275,11 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 		var rest int64
 		for _, it := range g.Items {
 			if shown < top {
-				rows = append(rows, row{indent: 1, label: it.Label, bytes: it.Bytes, fill: fill,
-					note: fmt.Sprintf("%d session%s", it.Sessions, plural(it.Sessions))})
+				note := fmt.Sprintf("%d session%s", it.Sessions, plural(it.Sessions))
+				if it.Note != "" {
+					note += " in " + it.Note
+				}
+				rows = append(rows, row{indent: 1, label: it.Label, bytes: it.Bytes, fill: fill, note: note, title: it.Session != ""})
 				shown++
 			} else {
 				rest += it.Bytes
@@ -319,6 +334,9 @@ func renderMap(w io.Writer, r MapResult, p palette, home string, top int) {
 		}
 		indent := strings.Repeat("  ", x.indent)
 		label := indent + fitPath(x.label, labelW-len(indent))
+		if x.title {
+			label = indent + fit(x.label, labelW-len(indent), true)
+		}
 		label += strings.Repeat(" ", labelW-len([]rune(label)))
 		if x.heading {
 			label = p.strong(label)

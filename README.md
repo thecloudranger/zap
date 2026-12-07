@@ -72,6 +72,7 @@ $ zap scan --all
   ~/.codex/worktrees/a1f3/my-app  1df8efb   codex   empty   256 MB  256 MB  8d      2d      detached
   .claude/worktrees/auth          = folder  claude  merged  512 MB  512 MB  9d      8d      -
   .claude/worktrees/fix-login     = folder  claude  merged  384 MB  384 MB  3d      3d      -
+    Claude Code session "Fix login trimming"
   .worktrees/search               = folder  -       active  208 MB  208 MB  1h      1m      dirty(1)
   2 merged · 1 empty · 1 active  ·  1.4 GB, 1.2 GB merged or empty
 
@@ -126,7 +127,8 @@ zap removes a worktree only when it passes every check:
 
 - not the main worktree, and not on a protected or target branch
 - not locked with `git worktree lock` (a lock naming a process that is no longer running is
-  reported as stale; `--unlock-stale` releases it)
+  reported as stale; `--unlock-stale` releases it. A lock Claude Code keeps on a subagent's
+  worktree after the agent finished is released by `--unlock-finished`, or `u` in the picker)
 - no uncommitted or untracked changes, and no files whose changes git status is told to hide
   (`assume-unchanged`, or `skip-worktree` outside a sparse checkout)
 - no ignored files matching `keep_ignored`, such as `.env` or keys, which are not in git

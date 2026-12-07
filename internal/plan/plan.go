@@ -12,6 +12,7 @@ import (
 	"github.com/thecloudranger/zap/internal/gitx"
 	"github.com/thecloudranger/zap/internal/inspect"
 	"github.com/thecloudranger/zap/internal/model"
+	"github.com/thecloudranger/zap/internal/origin"
 	"github.com/thecloudranger/zap/internal/policy"
 	"github.com/thecloudranger/zap/internal/procs"
 	"github.com/thecloudranger/zap/internal/safety"
@@ -46,6 +47,7 @@ type Item struct {
 	Size         *model.Usage        `json:"size,omitempty"`
 	LastCommit   time.Time           `json:"lastCommit,omitzero"`
 	Unlock       bool                `json:"unlock,omitempty"` // release a stale lock first
+	Origin       *model.Origin       `json:"origin,omitempty"` // the agent session that made it, when known
 	// Optional items (idle) are kept unless a person selects them in the picker.
 	Optional bool `json:"optional,omitempty"`
 }
@@ -61,6 +63,9 @@ type Plan struct {
 	ActiveCount int          `json:"activeCount"` // worktrees that are not candidates at all
 	Warnings    []string     `json:"warnings,omitempty"`
 	UnlockStale bool         `json:"unlockStale,omitempty"`
+	// UnlockFinished releases locks held for Claude Code agents that reported finished.
+	UnlockFinished bool   `json:"unlockFinished,omitempty"`
+	Home           string `json:"-"` // where agents keep their session files
 }
 
 // Options control Build.
@@ -75,7 +80,12 @@ type Options struct {
 	Procs func(context.Context) ([]procs.Proc, error)
 	// UnlockStale releases locks whose recorded pid is no longer running.
 	UnlockStale bool
-	GH          gitx.Runner // the gh CLI for the pull request check; nil skips it
+	// UnlockFinished releases locks held for Claude Code agents that reported finished.
+	UnlockFinished bool
+	// Home is the user's home folder, where agents keep their session files; empty skips
+	// looking up which session made each worktree.
+	Home string
+	GH   gitx.Runner // the gh CLI for the pull request check; nil skips it
 }
 
 // Build inspects the repository containing dir and plans its cleanup.
@@ -103,7 +113,8 @@ func Build(ctx context.Context, git gitx.Runner, dir string, opt Options) (Plan,
 	if gates == nil {
 		gates = safety.Default()
 	}
-	p := Plan{Repo: rep.Root, CommonDir: rep.CommonDir, Target: rep.Target, OptedIn: found, Policy: pol, Warnings: rep.Warnings, UnlockStale: opt.UnlockStale}
+	p := Plan{Repo: rep.Root, CommonDir: rep.CommonDir, Target: rep.Target, OptedIn: found, Policy: pol, Warnings: rep.Warnings, UnlockStale: opt.UnlockStale,
+		UnlockFinished: opt.UnlockFinished, Home: opt.Home}
 	// Processes are listed only when a worktree is a candidate: most repositories have
 	// none, and listing them (lsof on macOS) costs about half a second. zap's own git
 	// processes are excluded by List, so listing after the inspection is safe.
@@ -113,6 +124,7 @@ func Build(ctx context.Context, git gitx.Runner, dir string, opt Options) (Plan,
 			continue
 		}
 		markIdle(&a, pol, opt.Now)
+		addOrigin(&a, opt.Home, rep.Root)
 		if !pol.Allows(a.Verdict.Status) {
 			p.ActiveCount++
 			continue
@@ -140,6 +152,13 @@ func markIdle(a *model.Assessment, pol policy.Repo, now time.Time) {
 	}
 }
 
+// addOrigin names the Claude Code session behind a Claude worktree, when home is known.
+func addOrigin(a *model.Assessment, home, root string) {
+	if home != "" && a.Agent == "claude" {
+		a.Origin = origin.Claude(home, root, a.Path)
+	}
+}
+
 // SharedProcs returns a process lister that runs once and hands every caller the same
 // list, for planning many repositories in one run. Apply still lists processes afresh.
 func SharedProcs() func(context.Context) ([]procs.Proc, error) {
@@ -164,9 +183,9 @@ func snapshot(ctx context.Context, list func(context.Context) ([]procs.Proc, err
 }
 
 func planItem(ctx context.Context, git gitx.Runner, rep model.RepoReport, a model.Assessment, pol policy.Repo, gates []safety.Gate, optedIn bool, opt Options, running *safety.Procs) Item {
-	it := Item{Path: a.Path, Branch: a.Branch, Head: a.Head, Status: a.Verdict.Status, Reason: a.Verdict.Reason, Size: a.Facts.Size, LastCommit: a.Facts.LastCommit}
+	it := Item{Path: a.Path, Branch: a.Branch, Head: a.Head, Status: a.Verdict.Status, Reason: a.Verdict.Reason, Size: a.Facts.Size, LastCommit: a.Facts.LastCommit, Origin: a.Origin}
 	results, ok := safety.Evaluate(&safety.Subject{A: a, Target: rep.Target, Policy: pol, Now: opt.Now, Cwd: opt.Cwd,
-		Procs: running, UnlockStale: opt.UnlockStale}, gates)
+		Procs: running, UnlockStale: opt.UnlockStale, UnlockFinished: opt.UnlockFinished}, gates)
 	it.Gates, it.Eligible = results, ok
 	switch {
 	case !ok:
@@ -248,7 +267,7 @@ func (it Item) Describe() string {
 		s = "unregister (folder already gone)"
 	}
 	if it.Unlock {
-		s = "release stale lock, " + s
+		s = "release lock, " + s
 	}
 	switch {
 	case it.DeleteBranch:

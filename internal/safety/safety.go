@@ -25,6 +25,9 @@ type Subject struct {
 	Procs  *Procs // running processes; nil means not checked
 	// UnlockStale lets a lock whose recorded pid is no longer running pass Unlocked.
 	UnlockStale bool
+	// UnlockFinished lets a lock pass Unlocked when the Claude Code agent that took it
+	// reported it finished (its helper process may still hold the lock).
+	UnlockFinished bool
 	// Alive reports whether a pid is running; nil means procs.Alive.
 	Alive func(pid int) bool
 }
@@ -121,6 +124,12 @@ func (Unlocked) Eval(s *Subject) model.CheckResult {
 		what += ": " + s.A.LockReason
 	}
 	if !StaleLock(s.A.LockReason, s.Alive) {
+		if FinishedAgentLock(s.A) {
+			if s.UnlockFinished {
+				return pass("%s; the Claude Code agent reported it finished, so the lock will be released", what)
+			}
+			return fail("%s (the Claude Code agent reported it finished; --unlock-finished releases it)", what)
+		}
 		return fail("%s", what)
 	}
 	pid, _ := LockPID(s.A.LockReason)
@@ -128,6 +137,18 @@ func (Unlocked) Eval(s *Subject) model.CheckResult {
 		return pass("stale lock (pid %d is not running); it will be released", pid)
 	}
 	return fail("%s (pid %d is not running; --unlock-stale releases it)", what, pid)
+}
+
+// FinishedAgentLock reports whether a worktree is locked by a Claude Code subagent that
+// reported it finished: the lock names Claude and this worktree's agent, and Claude Code's
+// record of that agent (its task) says it is done. Anything less keeps the lock.
+func FinishedAgentLock(a model.Assessment) bool {
+	o := a.Origin
+	if !a.Locked || o == nil || o.Agent != "claude" || o.Task == "" || o.Finished == nil || !*o.Finished {
+		return false
+	}
+	r := strings.ToLower(a.LockReason)
+	return strings.Contains(r, "claude") && strings.Contains(r, strings.ToLower(filepath.Base(a.Path)))
 }
 
 var pidPattern = regexp.MustCompile(`(?i)\bpid[\s:=#]*(\d+)`)

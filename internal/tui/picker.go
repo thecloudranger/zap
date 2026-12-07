@@ -47,6 +47,7 @@ type Picker struct {
 	height    int
 	home      string
 	optIn     OptInFunc
+	unlock    OptInFunc // rebuilds a repository's plan with finished-agent locks released
 	message   string
 	confirmed bool
 }
@@ -60,6 +61,9 @@ func New(plans []plan.Plan, home string, optIn OptInFunc) *Picker {
 	p.rebuild()
 	return p
 }
+
+// OnUnlock sets what u calls to release locks held for Claude Code agents that finished.
+func (p *Picker) OnUnlock(fn OptInFunc) { p.unlock = fn }
 
 // Confirmed reports whether the user confirmed the review screen.
 func (p *Picker) Confirmed() bool { return p.confirmed }
@@ -117,9 +121,10 @@ func Selectable(pl plan.Plan, it plan.Item) bool {
 func (p *Picker) Init() tea.Cmd { return nil }
 
 type optedInMsg struct {
-	plan int
-	pl   plan.Plan
-	err  error
+	plan   int
+	pl     plan.Plan
+	err    error
+	unlock bool // from u, not i
 }
 
 // Update implements tea.Model.
@@ -130,13 +135,20 @@ func (p *Picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.scroll()
 	case optedInMsg:
 		if msg.err != nil {
-			p.message = "opt in failed: " + msg.err.Error()
+			p.message = "failed: " + msg.err.Error()
 			break
 		}
 		p.plans[msg.plan] = msg.pl
 		p.preselect(msg.plan, msg.pl)
 		p.rebuild()
-		p.message = "opted in " + p.short(msg.pl.Repo) + " (wrote .zap)"
+		switch {
+		case !msg.unlock:
+			p.message = "opted in " + p.short(msg.pl.Repo) + " (wrote .zap)"
+		case msg.pl.OptedIn:
+			p.message = "finished agents' locks will be released if you zap them; review with enter"
+		default:
+			p.message = "finished agents' locks will be released if you zap them; press i to opt this repository in"
+		}
 	case tea.KeyPressMsg:
 		return p.key(msg.String())
 	}
@@ -185,6 +197,8 @@ func (p *Picker) key(k string) (tea.Model, tea.Cmd) {
 		}
 	case "i":
 		return p, p.optInCurrent()
+	case "u":
+		return p, p.unlockCurrent()
 	case "enter":
 		if n, _ := p.count(); n > 0 {
 			p.mode = reviewMode
@@ -267,6 +281,50 @@ func (p *Picker) optInCurrent() tea.Cmd {
 	}
 }
 
+// unlockCurrent rebuilds the current repository's plan so that locks held for Claude Code
+// agents that reported finished no longer keep their worktrees. Nothing is unlocked
+// until the user reviews and confirms a clean.
+func (p *Picker) unlockCurrent() tea.Cmd {
+	if len(p.rows) == 0 || p.unlock == nil {
+		return nil
+	}
+	pi := p.rows[p.cursor].plan
+	n := 0
+	for _, it := range p.plans[pi].Items {
+		if finishedLock(it) {
+			n++
+		}
+	}
+	if n == 0 {
+		p.message = "no locks here belong to Claude Code agents that finished"
+		return nil
+	}
+	repo, unlock := p.plans[pi].Repo, p.unlock
+	return func() tea.Msg {
+		pl, err := unlock(repo)
+		return optedInMsg{plan: pi, pl: pl, err: err, unlock: true}
+	}
+}
+
+// hasFinishedLock reports whether the current repository has a worktree only a finished
+// agent's lock keeps.
+func (p *Picker) hasFinishedLock() bool {
+	if len(p.rows) == 0 {
+		return false
+	}
+	for _, it := range p.plans[p.rows[p.cursor].plan].Items {
+		if finishedLock(it) {
+			return true
+		}
+	}
+	return false
+}
+
+// finishedLock reports whether only a finished Claude Code agent's lock keeps it.
+func finishedLock(it plan.Item) bool {
+	return it.KeptBy == "unlocked" && strings.Contains(it.Refusal, "--unlock-finished")
+}
+
 // count returns the number and measured size of selected items.
 func (p *Picker) count() (int, int64) {
 	n, size := 0, int64(0)
@@ -338,7 +396,11 @@ func (p *Picker) list() string {
 	if p.message != "" {
 		b.WriteString(warnStyle.Render(p.message) + "\n")
 	} else {
-		b.WriteString(helpStyle.Render("↑/↓ move · space toggle · a toggle repo · [ ] repo · e details · i opt in · enter review · q quit") + "\n")
+		help := "↑/↓ move · space toggle · a toggle repo · [ ] repo · e details · i opt in · enter review · q quit"
+		if p.unlock != nil && p.hasFinishedLock() { // only when it would do something
+			help = "↑/↓ move · space toggle · a repo · e details · i opt in · u unlock finished · enter review · q quit"
+		}
+		b.WriteString(helpStyle.Render(help) + "\n")
 	}
 	return b.String()
 }
@@ -389,6 +451,18 @@ func (p *Picker) detail() string {
 	fmt.Fprintf(&b, "  status   %s: %s\n", it.Status, it.Reason)
 	if !it.LastCommit.IsZero() {
 		fmt.Fprintf(&b, "  commit   last on %s\n", it.LastCommit.Local().Format("2 Jan 2006 15:04"))
+	}
+	if o := it.Origin; o != nil {
+		if o.Session != "" {
+			fmt.Fprintf(&b, "  session  %q  %s\n", o.Session, helpStyle.Render("claude --resume "+o.SessionID))
+		}
+		if o.Task != "" {
+			state := ""
+			if o.Finished != nil && *o.Finished {
+				state = helpStyle.Render("  (agent finished)")
+			}
+			fmt.Fprintf(&b, "  task     %s%s\n", o.Task, state)
+		}
 	}
 	if it.Size != nil {
 		fmt.Fprintf(&b, "  size     %s freed (%s dependencies)", sizer.Human(it.Size.Total), sizer.Human(it.Size.Deps))

@@ -27,8 +27,8 @@ type CleanResult struct {
 }
 
 type cleanFlags struct {
-	dryRun, yes, asJSON, fetch, all, unlockStale, gh bool
-	target                                           string
+	dryRun, yes, asJSON, fetch, all, unlockStale, unlockFinished, gh bool
+	target                                                           string
 }
 
 const disclaimer = `Before zap deletes anything, please read this once:
@@ -91,6 +91,7 @@ func newCleanCmd(d Deps) *cobra.Command {
 	f.BoolVar(&fl.fetch, "fetch", false, "fetch all remotes first so merged pull requests are seen")
 	f.BoolVarP(&fl.all, "all", "a", false, "every opted-in repository under the scan roots")
 	f.BoolVar(&fl.unlockStale, "unlock-stale", false, "release locks whose recorded pid is no longer running")
+	f.BoolVar(&fl.unlockFinished, "unlock-finished", false, "release locks held for Claude Code agents that reported they finished")
 	f.BoolVar(&fl.gh, "gh", false, "also ask GitHub (gh CLI) for merged pull requests")
 	return cmd
 }
@@ -176,7 +177,7 @@ func applyAndReport(cmd *cobra.Command, d Deps, plans []plan.Plan, warnings []st
 // warning in --all mode.
 func buildPlans(cmd *cobra.Command, d Deps, args []string, fl cleanFlags, cwd string) ([]plan.Plan, []string, error) {
 	opt := plan.Options{Target: fl.target, Fetch: fl.fetch, Now: d.Now(), Cwd: cwd, Sizer: sizer.NewCounter(),
-		UnlockStale: fl.unlockStale, GH: ghRunner(fl.gh)}
+		UnlockStale: fl.unlockStale, UnlockFinished: fl.unlockFinished, Home: d.Home, GH: ghRunner(fl.gh)}
 	if !fl.all {
 		dir, err := targetDir(d, args)
 		if err != nil {
@@ -398,7 +399,11 @@ func renderPlan(w io.Writer, p plan.Plan, home string) {
 	if !p.OptedIn {
 		optIn = "not opted in: run `zap init` to allow cleaning"
 	}
-	_, _ = fmt.Fprintf(w, "%s  ·  target %s  ·  %s\n\n", tildify(p.Repo, home), p.Target.Name, optIn)
+	head := tildify(p.Repo, home)
+	if p.Target.Name != "" { // unknown when the repository has no linked worktrees
+		head += "  ·  target " + p.Target.Name
+	}
+	_, _ = fmt.Fprintf(w, "%s  ·  %s\n\n", head, optIn)
 	if len(p.Items) == 0 {
 		_, _ = fmt.Fprintf(w, "Nothing to zap (%d active worktree%s).\n", p.ActiveCount, plural(p.ActiveCount))
 		return

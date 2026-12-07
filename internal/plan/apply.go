@@ -66,6 +66,7 @@ func Apply(ctx context.Context, git gitx.Runner, p Plan, opt ApplyOptions) ([]Re
 	current := map[string]model.Assessment{}
 	for _, a := range fresh.Worktrees {
 		markIdle(&a, p.Policy, opt.Now()) // same relabelling as Build, so statuses compare
+		addOrigin(&a, p.Home, p.Repo)     // read again: the agent's record is part of the check
 		current[a.Path] = a
 	}
 	gates := opt.Gates
@@ -103,7 +104,7 @@ func applyItem(ctx context.Context, git gitx.Runner, p Plan, it Item, current ma
 	}
 	a := current[it.Path]
 	if _, ok := safety.Evaluate(&safety.Subject{A: a, Target: p.Target, Policy: p.Policy, Now: opt.Now(), Cwd: opt.Cwd,
-		Procs: running, UnlockStale: p.UnlockStale}, gates); !ok {
+		Procs: running, UnlockStale: p.UnlockStale, UnlockFinished: p.UnlockFinished}, gates); !ok {
 		r.Outcome, r.Detail = Skipped, "a safety gate no longer passes"
 		return r
 	}
@@ -119,7 +120,7 @@ func applyItem(ctx context.Context, git gitx.Runner, p Plan, it Item, current ma
 		return r
 	}
 
-	if it.Unlock && a.Locked { // a stale lock the user asked to release
+	if it.Unlock && a.Locked { // a stale or finished-agent lock the user asked to release
 		if err := gitx.Unlock(ctx, git, p.Repo, it.Path); err != nil {
 			r.Outcome, r.Detail = Failed, "unlock: "+err.Error()
 			return r

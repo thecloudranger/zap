@@ -54,6 +54,10 @@ at 3d; git -C .claude/worktrees/fix-login commit -qam "fix login trimming"
 deps .claude/worktrees/fix-login 384
 git merge -q --ff-only worktree-fix-login
 age_wt .claude/worktrees/fix-login 3d
+# Claude Code's record of the session that made fix-login, so scan and the picker name it.
+FL=$(cd .claude/worktrees/fix-login && pwd -P)  # git reports real paths (/private/tmp on macOS)
+mkdir -p "$H/.claude/projects/$(slug "$FL")"
+printf '{"type":"ai-title","aiTitle":"Fix login trimming"}\n' > "$H/.claude/projects/$(slug "$FL")/3b8e1f52-9c4d-4a7e-b0d1-6f2a9e8c5d17.jsonl"
 
 git worktree add -q -b worktree-auth .claude/worktrees/auth
 echo 'export const auth = (t: string) => t.length > 0' > .claude/worktrees/auth/src/auth.ts
@@ -101,6 +105,10 @@ for spec in "$H/dev/my-app:5:60" "$H/dev/api:3:40" "$H/dev/web:2:15"; do
   done
 done
 blob "$H/.codex/sessions/2026/11/rollout-1.jsonl" 90000000
+# Newer Claude Code keeps a session's scratchpad in s/<id>; map names it by the session.
+blob "$T/s/482915007731/scratchpad/frames.bin" 30000000
+mkdir -p "$H/.claude/projects/$(slug "$H/dev/web")"
+printf '{"type":"assistant","input":{"file_path":"%s/s/482915007731/scratchpad/frames.bin"}}\n{"type":"ai-title","aiTitle":"Record the launch video"}\n' "$T" > "$H/.claude/projects/$(slug "$H/dev/web")/9d41c7a0-2e6b-4f18-a3c5-71b0e4d2f986.jsonl"
 
 if [ "$DEEP" = --deep ]; then
   newrepo() { mkdir -p "$1" && cd "$1" && git init -q && echo "# $(basename "$1")" > README.md && git add -A && git commit -qm init && printf '# zap rules: defaults\n' > .zap; }

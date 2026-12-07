@@ -74,7 +74,7 @@ func stateDir(home string) string {
 
 // NewRoot builds the zap command tree.
 func NewRoot(d Deps) *cobra.Command {
-	var all, gh bool
+	var all, gh, unlockFinished bool
 	root := &cobra.Command{
 		Use:           "zap",
 		Short:         "Find and zap stale git worktrees left behind by agents and humans",
@@ -88,11 +88,12 @@ func NewRoot(d Deps) *cobra.Command {
 			if !d.IsTTY() {
 				return cmd.Help()
 			}
-			return runPicker(cmd, d, all, gh)
+			return runPicker(cmd, d, cleanFlags{all: all, gh: gh, unlockFinished: unlockFinished})
 		},
 	}
 	root.Flags().BoolVarP(&all, "all", "a", false, "pick from every repository under the scan roots")
 	root.Flags().BoolVar(&gh, "gh", false, "also ask GitHub (gh CLI) for merged pull requests")
+	root.Flags().BoolVar(&unlockFinished, "unlock-finished", false, "release locks held for Claude Code agents that reported they finished (u in the picker)")
 	root.SetIn(d.In)
 	root.SetOut(d.Out)
 	root.SetErr(d.Err)

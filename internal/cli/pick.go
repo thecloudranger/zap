@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -16,10 +17,10 @@ import (
 
 // runPicker is `zap` with no subcommand on a terminal: plan, let the user choose in the
 // picker, then confirm the disclaimer and apply exactly what was chosen.
-func runPicker(cmd *cobra.Command, d Deps, all, gh bool) error {
+func runPicker(cmd *cobra.Command, d Deps, fl cleanFlags) error {
 	out := cmd.OutOrStdout()
 	cwd, _ := d.Getwd()
-	fl := cleanFlags{all: all, gh: gh}
+	all, gh := fl.all, fl.gh
 	plans, warnings, err := buildPlans(cmd, d, nil, fl, cwd)
 	if !all && errors.Is(err, gitx.ErrNotRepo) {
 		fl.all = true // outside a repository: every repository under the scan roots
@@ -36,13 +37,29 @@ func runPicker(cmd *cobra.Command, d Deps, all, gh bool) error {
 		return nil
 	}
 
+	var mu sync.Mutex
+	unlocked := map[string]bool{} // repositories where u released finished-agent locks
+	rebuild := func(repo string) (plan.Plan, error) {
+		mu.Lock()
+		release := fl.unlockFinished || unlocked[repo]
+		mu.Unlock()
+		return plan.Build(cmd.Context(), d.Git, repo, plan.Options{Now: d.Now(), Cwd: cwd, Sizer: sizer.NewCounter(), GH: ghRunner(gh),
+			Home: d.Home, UnlockFinished: release})
+	}
 	optIn := func(repo string) (plan.Plan, error) {
 		if _, err := writeZap(repo); err != nil {
 			return plan.Plan{}, err
 		}
-		return plan.Build(cmd.Context(), d.Git, repo, plan.Options{Now: d.Now(), Cwd: cwd, Sizer: sizer.NewCounter(), GH: ghRunner(gh)})
+		return rebuild(repo)
+	}
+	unlock := func(repo string) (plan.Plan, error) {
+		mu.Lock()
+		unlocked[repo] = true
+		mu.Unlock()
+		return rebuild(repo)
 	}
 	picker := tui.New(plans, d.Home, optIn)
+	picker.OnUnlock(unlock)
 	prog := tea.NewProgram(picker, tea.WithContext(cmd.Context()), tea.WithInput(d.In), tea.WithOutput(d.Out))
 	if _, err := prog.Run(); err != nil {
 		return fmt.Errorf("cli: picker: %w", err)

@@ -251,7 +251,7 @@ func TestStaleLockReleasedOnlyWhenAsked(t *testing.T) {
 	require.NoError(t, err)
 	it := byPath(p)[wt]
 	require.Equal(t, Remove, it.Action, it.Refusal)
-	assert.Equal(t, "release stale lock, remove worktree, delete branch", it.Describe())
+	assert.Equal(t, "release lock, remove worktree, delete branch", it.Describe())
 
 	res, err := Apply(t.Context(), gitx.Exec{}, p, ApplyOptions{Now: time.Now, Log: oplog.Log{Dir: t.TempDir()}})
 	require.NoError(t, err)
@@ -310,4 +310,52 @@ func TestSharedProcsListsOnce(t *testing.T) {
 	b, errB := shared(t.Context())
 	assert.Equal(t, errA, errB)
 	assert.Equal(t, len(a), len(b))
+}
+
+func TestFinishedAgentLockReleasedOnlyWhenAsked(t *testing.T) {
+	repo := testkit.NewRepo(t)
+	wt := mergedWT(t, repo, ".claude/worktrees/agent-a1b2", "worktree-agent-a1b2")
+	// The lock's pid is alive (this test), as with Claude Code's helper process.
+	testkit.Git(t, repo, "worktree", "lock", "--reason", fmt.Sprintf("claude agent agent-a1b2 (pid %d)", os.Getpid()), wt)
+	optIn(t, repo, `min_age = "0"`)
+	home := t.TempDir()
+	meta := filepath.Join(home, ".claude", "projects", "x", "s1", "subagents", "agent-a1b2.meta.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(meta), 0o755))
+	write := func(finished bool) {
+		body := fmt.Sprintf(`{"description":"Build the thing","worktreePath":%q,"finished":%t}`, wt, finished)
+		require.NoError(t, os.WriteFile(meta, []byte(body), 0o644))
+	}
+
+	write(false)
+	p, err := Build(t.Context(), gitx.Exec{}, repo, Options{Now: time.Now(), Home: home, UnlockFinished: true})
+	require.NoError(t, err)
+	assert.Equal(t, Keep, byPath(p)[wt].Action, "an agent that has not finished keeps its lock")
+	assert.NotContains(t, byPath(p)[wt].Refusal, "--unlock-finished")
+
+	write(true)
+	p, err = Build(t.Context(), gitx.Exec{}, repo, Options{Now: time.Now(), Home: home})
+	require.NoError(t, err)
+	assert.Equal(t, Keep, byPath(p)[wt].Action, "never without being asked")
+	assert.Contains(t, byPath(p)[wt].Refusal, "--unlock-finished")
+	require.NotNil(t, byPath(p)[wt].Origin)
+	assert.Equal(t, "Build the thing", byPath(p)[wt].Origin.Task)
+
+	p, err = Build(t.Context(), gitx.Exec{}, repo, Options{Now: time.Now(), Home: home, UnlockFinished: true})
+	require.NoError(t, err)
+	it := byPath(p)[wt]
+	require.Equal(t, Remove, it.Action, it.Refusal)
+	assert.True(t, it.Unlock)
+
+	write(false) // the agent's record changed after the plan: apply checks it again
+	res, err := Apply(t.Context(), gitx.Exec{}, p, ApplyOptions{Now: time.Now, Log: oplog.Log{Dir: t.TempDir()}})
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	assert.Equal(t, Skipped, res[0].Outcome)
+	assert.DirExists(t, wt)
+
+	write(true)
+	res, err = Apply(t.Context(), gitx.Exec{}, p, ApplyOptions{Now: time.Now, Log: oplog.Log{Dir: t.TempDir()}})
+	require.NoError(t, err)
+	assert.Equal(t, Zapped, res[0].Outcome, res[0].Detail)
+	assert.NoDirExists(t, wt)
 }

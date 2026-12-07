@@ -120,3 +120,24 @@ func TestStaleLocks(t *testing.T) {
 	assert.Equal(t, model.Fail, Unlocked{}.Eval(&Subject{A: noPID, Alive: dead, UnlockStale: true}).Outcome,
 		"a lock without a pid is never released")
 }
+
+func TestFinishedAgentLock(t *testing.T) {
+	yes, no := true, false
+	locked := func(reason string, o *model.Origin) model.Assessment {
+		return model.Assessment{Worktree: model.Worktree{Path: "/r/.claude/worktrees/agent-a1", Locked: true, LockReason: reason}, Origin: o}
+	}
+	done := &model.Origin{Agent: "claude", Task: "Build", Finished: &yes}
+	assert.True(t, FinishedAgentLock(locked("claude agent agent-a1 (pid 1)", done)))
+	assert.False(t, FinishedAgentLock(locked("claude agent agent-zz (pid 1)", done)), "the lock names another agent")
+	assert.False(t, FinishedAgentLock(locked("editing by hand", done)), "not a Claude lock")
+	assert.False(t, FinishedAgentLock(locked("claude agent agent-a1", &model.Origin{Agent: "claude", Task: "Build", Finished: &no})))
+	assert.False(t, FinishedAgentLock(locked("claude agent agent-a1", &model.Origin{Agent: "claude", Finished: &yes})), "no agent record, only a session")
+	assert.False(t, FinishedAgentLock(locked("claude agent agent-a1", nil)))
+
+	s := &Subject{A: locked("claude agent agent-a1 (pid 1)", done), Alive: func(int) bool { return true }}
+	r := Unlocked{}.Eval(s)
+	assert.Equal(t, model.Fail, r.Outcome)
+	assert.Contains(t, r.Detail, "--unlock-finished")
+	s.UnlockFinished = true
+	assert.Equal(t, model.Pass, Unlocked{}.Eval(s).Outcome)
+}

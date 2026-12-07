@@ -226,3 +226,42 @@ func TestShortThroughSymlink(t *testing.T) {
 	assert.Equal(t, "~/dev/api", p.short(filepath.Join(resolved, "dev", "api")), "git reports the resolved path")
 	assert.Equal(t, "~/dev/api", p.short(filepath.Join(link, "dev", "api")))
 }
+
+func TestUnlockFinished(t *testing.T) {
+	plans := fixture()
+	p := New(plans, "/home/u", nil)
+	assert.Nil(t, press(t, p, "u"), "no unlock function: nothing happens")
+
+	var asked string
+	p.OnUnlock(func(repo string) (plan.Plan, error) {
+		asked = repo
+		pl := plans[0]
+		pl.Items = append([]plan.Item(nil), pl.Items...)
+		pl.Items[1].Action, pl.Items[1].Refusal, pl.Items[1].KeptBy, pl.Items[1].Unlock = plan.Remove, "", "", true
+		return pl, nil
+	})
+	assert.Nil(t, press(t, p, "u"), "w2's lock is a running agent's: not offered")
+	assert.Contains(t, view(p), "no locks here belong to Claude Code agents that finished")
+
+	p.plans[0].Items[1].Refusal = "locked: claude agent agent-a1 (the Claude Code agent reported it finished; --unlock-finished releases it)"
+	cmd := press(t, p, "u")
+	require.NotNil(t, cmd)
+	p.Update(cmd())
+	assert.Equal(t, "/home/u/dev/a", asked)
+	n, _ := p.count()
+	assert.Equal(t, 3, n, "the released worktree is now preselected")
+	assert.Contains(t, view(p), "locks will be released if you zap them")
+}
+
+func TestDetailShowsOrigin(t *testing.T) {
+	done := true
+	plans := fixture()
+	plans[0].Items[0].Origin = &model.Origin{Agent: "claude", Session: "Fix login", SessionID: "3b8e", Task: "Trim input", Finished: &done}
+	p := New(plans, "/home/u", nil)
+	press(t, p, "e")
+	v := view(p)
+	assert.Contains(t, v, `session  "Fix login"`)
+	assert.Contains(t, v, "claude --resume 3b8e")
+	assert.Contains(t, v, "Trim input")
+	assert.Contains(t, v, "(agent finished)")
+}

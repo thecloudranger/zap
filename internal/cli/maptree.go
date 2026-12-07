@@ -83,7 +83,11 @@ func renderTree(w io.Writer, r MapResult, p palette, cols, height int) {
 		}
 		for _, it := range lg.Items {
 			// The frame already says what this is; the block names the project, not its path.
-			g.Children = append(g.Children, &treemap.Node{Label: filepath.Base(it.Label), Weight: it.Bytes, Kind: k})
+			name := filepath.Base(it.Label)
+			if it.Session != "" {
+				name = it.Session // a session title, which may contain "/"
+			}
+			g.Children = append(g.Children, &treemap.Node{Label: name, Weight: it.Bytes, Kind: k})
 		}
 		if len(g.Children) == 0 {
 			g.Kind = k // nothing inside to frame: draw it as one block
